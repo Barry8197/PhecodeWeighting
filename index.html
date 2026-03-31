@@ -1,0 +1,679 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Phecode Weight Annotator</title>
+  <meta name="description" content="Annotate each phecode with three weights (Patient Severity, Blood Biomarker, Phecode Specificity); upload/download CSV; auto‑save to browser storage." />
+
+  <!-- PapaParse for CSV parsing/unparsing -->
+  <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+
+  <style>
+    :root {
+      --bg:       #ffffff;
+      --surface:  #ffffff;
+      --text:     #1a1d27;
+      --muted:    #64748b;
+      --border:   #2e3245;
+      --accent:   #6c8eff;
+      --accent2:  #a78bfa;
+      --success:  #34d399;
+      --warn:     #fbbf24;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    body {
+      background: linear-gradient(135deg, var(--bg), var(--surface));
+      color: var(--text);
+      font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI",
+                   Roboto, "Helvetica Neue", Arial, "Noto Sans";
+      line-height: 1.6;
+    }
+    .container {
+      max-width: 1000px;
+      margin: 0 auto;
+      padding: 16px;
+    }
+    header {
+      border-bottom: 1px solid var(--border);
+      padding: 16px;
+    }
+    .title {
+      font-weight: 800;
+      font-size: 22px;
+      color: var(--accent);
+      letter-spacing: 0.5px;
+    }
+    .subtitle {
+      color: var(--muted);
+      font-size: 12px;
+      margin-top: 4px;
+    }
+    .toolbar {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+      margin-top: 10px;
+    }
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      border-radius: 8px;
+      height: 32px;
+      padding: 0 10px;
+      font-size: 13px;
+      cursor: pointer;
+      transition: all .15s;
+    }
+    .btn:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: #6c8eff11;
+    }
+    .btn-warn {
+      border-color: var(--warn);
+      color: #8a5b00;
+      background: #fbbf2415;
+    }
+    .btn-warn:hover {
+      border-color: var(--warn);
+      color: #8a5b00;
+      background: #fbbf242a;
+    }
+    input[type="number"], input[type="text"] {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-family: "Courier New", monospace;
+      font-size: 14px;
+      padding: 6px 10px;
+      height: 38px;
+    }
+    input[type="number"]:focus, input[type="text"]:focus {
+      border-color: var(--accent);
+      outline: none;
+      box-shadow: 0 0 0 2px #6c8eff44;
+    }
+    .progress {
+      font-family: "Courier New", monospace;
+      margin: 8px 0 12px;
+    }
+    .progress-top {
+      display: flex; justify-content: space-between;
+      color: var(--muted); font-size: 12px; margin-bottom: 4px;
+    }
+    .progress-bar {
+      background: var(--border);
+      border-radius: 4px;
+      height: 6px;
+      overflow: hidden;
+    }
+    .progress-fill {
+      width: 0%;
+      background: linear-gradient(90deg, var(--accent), var(--accent2));
+      height: 100%;
+      border-radius: 4px;
+      transition: width .3s;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--accent);
+      border-radius: 12px;
+      padding: 24px 28px;
+      margin: 8px 0 16px;
+      font-family: "Courier New", monospace;
+    }
+    .card-head {
+      display: flex; justify-content: space-between; align-items: flex-start;
+    }
+    .card-phecode-label {
+      color: var(--muted);
+      font-size: 11px; letter-spacing: 2px; text-transform: uppercase;
+      margin-bottom: 6px;
+    }
+    .card-phecode {
+      color: var(--accent);
+      font-size: 32px; font-weight: 700; line-height: 1;
+    }
+    .card-record-label {
+      color: var(--muted);
+      font-size: 11px; letter-spacing: 2px; text-transform: uppercase;
+      margin-bottom: 6px;
+      text-align: right;
+    }
+    .card-record {
+      color: var(--text);
+      font-size: 16px;
+      text-align: right;
+    }
+    .desc {
+      margin: 16px 0 0; color: var(--text); font-size: 17px;
+      font-family: Georgia, serif; font-style: italic; line-height: 1.5;
+    }
+    .weights {
+      margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border);
+    }
+    .weight-row {
+      display: flex; align-items: center; gap: 10px; margin-bottom: 8px;
+    }
+    .weight-label {
+      color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 1px;
+      width: 190px;
+    }
+    .tag {
+      display: inline-block;
+      padding: 2px 10px;
+      border-radius: 20px;
+      font-weight: 700;
+    }
+    .tag-empty { color: var(--muted); font-style: italic; }
+    .tag-full  { color: var(--success); background: #34d39922; }
+    .rows {
+      display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap;
+      margin-bottom: 6px;
+    }
+    .vbox { display: flex; flex-direction: column; gap: 4px; }
+    .label { color: var(--muted); font-size: 12px; }
+    .hr {
+      border: none; border-top: 1px solid var(--border); margin: 12px 0;
+    }
+    .log {
+      font-family: monospace;
+      font-size: 12px;
+      min-height: 16px;
+      margin-top: 4px;
+    }
+    .log-ok   { color: var(--success); }
+    .log-warn { color: #8a5b00; }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      font-size: 14px;
+    }
+    th, td {
+      border: 1px solid var(--border);
+      padding: 6px 8px;
+      text-align: left;
+    }
+    th {
+      background: var(--surface);
+      color: var(--accent);
+      font-family: "Courier New", monospace;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+    .highlight { color: var(--success); font-weight: bold; }
+    .muted { color: var(--muted); }
+    .hidden { display:none; }
+  </style>
+</head>
+<body>
+  <header class="container">
+    <div class="title">⚕ PHECODE WEIGHT ANNOTATOR</div>
+    <div class="subtitle">
+      Annotate each phecode with three weights — changes auto-save to your browser storage.
+      Upload your CSV to begin; download anytime.
+    </div>
+
+    <div class="toolbar">
+      <input type="file" id="fileInput" accept=".csv" />
+      <button class="btn" id="btnDownload">⬇️ Download CSV</button>
+      <button class="btn btn-warn" id="btnClearStorage">🧹 Clear Browser Storage</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Progress -->
+    <div class="progress">
+      <div class="progress-top">
+        <span>PROGRESS</span>
+        <span><span id="filledCount">0</span> / <span id="totalCount">0</span> annotated (<span id="pct">0</span>%)</span>
+      </div>
+      <div class="progress-bar">
+        <div class="progress-fill" id="progressFill" style="width:0%"></div>
+      </div>
+    </div>
+
+    <!-- Card -->
+    <section class="card" id="card">
+      <div class="card-head">
+        <div>
+          <div class="card-phecode-label">PHECODE</div>
+          <div class="card-phecode" id="phecode">—</div>
+        </div>
+        <div>
+          <div class="card-record-label">RECORD</div>
+          <div class="card-record"><span id="recordIdx">0</span> <span class="muted">of <span id="recordTotal">0</span></span></div>
+        </div>
+      </div>
+
+      <div class="desc" id="description">—</div>
+
+      <div class="weights">
+        <div class="weight-row">
+          <span class="weight-label">Patient Severity:</span>
+          <span id="tagPS" class="tag tag-empty">— not set —</span>
+        </div>
+        <div class="weight-row">
+          <span class="weight-label">Blood Biomarker:</span>
+          <span id="tagBB" class="tag tag-empty">— not set —</span>
+        </div>
+        <div class="weight-row">
+          <span class="weight-label">Phecode Specificity:</span>
+          <span id="tagSpec" class="tag tag-empty">— not set —</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Inputs and buttons -->
+    <div class="rows">
+      <div class="vbox">
+        <div class="label">Patient Severity</div>
+        <input id="psInput" type="text" placeholder="1 - not severe, 10 - death" style="width:160px" />
+      </div>
+      <div class="vbox">
+        <div class="label">Blood Biomarker</div>
+        <input id="bbInput" type="text" placeholder="1 - car crash, 10 - fever" style="width:160px" />
+      </div>
+      <div class="vbox">
+        <div class="label">Phecode Specificity</div>
+        <input id="specInput" type="text" placeholder="1 - Cancer, 10 - Left frontal lobe brain cancer" style="width:220px" />
+      </div>
+
+      <button class="btn" id="btnOverwrite">📝 Overwrite Weights</button>
+      <button class="btn btn-warn" id="btnClear">✕ Clear All</button>
+    </div>
+
+    <div class="rows">
+      <button class="btn" id="btnPrev">◀ Prev</button>
+      <button class="btn" id="btnNext">Next ▶</button>
+      <div class="vbox">
+        <div class="label">Row</div>
+        <div style="display:flex; gap:6px; align-items:center">
+          <input id="jumpInput" type="number" min="1" value="1" style="width:90px" />
+          <button class="btn" id="btnJump">Jump →</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="log" class="log"></div>
+
+    <hr class="hr" />
+
+    <!-- Summary controls -->
+    <div class="rows">
+      <button class="btn" id="btnSummary">📋 Show Summary</button>
+      <button class="btn" id="btnUpdateSummary">🔄 Update Summary</button>
+    </div>
+
+    <div id="summary" class="hidden" style="margin-top:10px"></div>
+  </main>
+
+  <script>
+    (function(){
+      // Column names
+      const COLS = {
+        ps:   'Patient Severity Weight',
+        bb:   'Blood Biomarker Weight',
+        spec: 'Phecode Specificity Weight'
+      };
+
+      // DOM refs
+      const el = (id) => document.getElementById(id);
+      const phecodeEl = el('phecode');
+      const descEl    = el('description');
+      const tagPS     = el('tagPS');
+      const tagBB     = el('tagBB');
+      const tagSpec   = el('tagSpec');
+
+      const filledCountEl = el('filledCount');
+      const totalCountEl  = el('totalCount');
+      const pctEl         = el('pct');
+      const progressFill  = el('progressFill');
+      const recordIdxEl   = el('recordIdx');
+      const recordTotalEl = el('recordTotal');
+
+      const psInput   = el('psInput');
+      const bbInput   = el('bbInput');
+      const specInput = el('specInput');
+
+      const btnOverwrite = el('btnOverwrite');
+      const btnClear     = el('btnClear');
+      const btnPrev      = el('btnPrev');
+      const btnNext      = el('btnNext');
+      const btnJump      = el('btnJump');
+      const jumpInput    = el('jumpInput');
+      const logEl        = el('log');
+
+      const fileInput    = el('fileInput');
+      const btnDownload  = el('btnDownload');
+      const btnClearStorage = el('btnClearStorage');
+      const btnSummary   = el('btnSummary');
+      const btnUpdateSummary = el('btnUpdateSummary');
+      const summaryBox   = el('summary');
+
+      // State
+      let state = { idx: 0 };
+      let df = [];
+
+      // Helpers
+      function isFilledValue(v) {
+        if (v === null || v === undefined) return false;
+        const s = String(v).trim();
+        if (!s || s.toLowerCase() === 'nan') return false;
+        return true;
+      }
+
+      function ensureColumns(row) {
+        // support legacy 'Weight' -> Patient Severity Weight
+        if ('Weight' in row && !(COLS.ps in row)) {
+          row[COLS.ps] = row['Weight'];
+          delete row['Weight'];
+        }
+        // ensure required columns
+        if (!(COLS.ps in row))   row[COLS.ps]   = '';
+        if (!(COLS.bb in row))   row[COLS.bb]   = '';
+        if (!(COLS.spec in row)) row[COLS.spec] = '';
+        if (!('phecode' in row)) row['phecode'] = '';
+        if (!('phecode_description' in row)) row['phecode_description'] = '';
+        return row;
+      }
+
+      function progressPct() {
+        if (!df.length) return { filled:0, total:0, pct:0 };
+        const filled = df.reduce((acc, r) => {
+          const ok = isFilledValue(r[COLS.ps]) && isFilledValue(r[COLS.bb]) && isFilledValue(r[COLS.spec]);
+          return acc + (ok ? 1 : 0);
+        }, 0);
+        const total = df.length;
+        const pct = total ? Math.round(100 * filled / total) : 0;
+        return { filled, total, pct };
+      }
+
+      function tagHTML(val) {
+        if (!isFilledValue(val)) return '<span class="tag tag-empty">— not set —</span>';
+        return `<span class="tag tag-full">${String(val)}</span>`;
+      }
+
+      function saveLocal() {
+        try {
+          localStorage.setItem('phecode_weights_df', JSON.stringify(df));
+        } catch (e) {
+          console.warn('Local storage save failed', e);
+        }
+      }
+
+      function setLog(msg, type='ok') {
+        logEl.className = `log ${type === 'ok' ? 'log-ok' : 'log-warn'}`;
+        logEl.textContent = msg || '';
+      }
+
+      function render(msg='', type='ok') {
+        if (!df.length) {
+          phecodeEl.textContent = '—';
+          descEl.textContent = 'No data loaded. Upload a CSV to begin.';
+          tagPS.innerHTML = tagHTML('');
+          tagBB.innerHTML = tagHTML('');
+          tagSpec.innerHTML = tagHTML('');
+          recordIdxEl.textContent = '0';
+          recordTotalEl.textContent = '0';
+          const p = progressPct();
+          filledCountEl.textContent = p.filled;
+          totalCountEl.textContent = p.total;
+          pctEl.textContent = p.pct;
+          progressFill.style.width = `${p.pct}%`;
+          setLog(msg, type);
+          return;
+        }
+
+        // clamp index
+        if (state.idx < 0) state.idx = 0;
+        if (state.idx > df.length - 1) state.idx = df.length - 1;
+        const row = df[state.idx];
+
+        // header
+        phecodeEl.textContent = row.phecode ?? '';
+        descEl.textContent = row.phecode_description ?? '';
+
+        // tags
+        tagPS.innerHTML   = tagHTML(row[COLS.ps]);
+        tagBB.innerHTML   = tagHTML(row[COLS.bb]);
+        tagSpec.innerHTML = tagHTML(row[COLS.spec]);
+
+        // inputs
+        psInput.value   = isFilledValue(row[COLS.ps])   ? String(row[COLS.ps])   : '';
+        bbInput.value   = isFilledValue(row[COLS.bb])   ? String(row[COLS.bb])   : '';
+        specInput.value = isFilledValue(row[COLS.spec]) ? String(row[COLS.spec]) : '';
+
+        // progress
+        const p = progressPct();
+        filledCountEl.textContent = p.filled;
+        totalCountEl.textContent  = p.total;
+        pctEl.textContent         = p.pct;
+        progressFill.style.width  = `${p.pct}%`;
+
+        // record counters
+        recordIdxEl.textContent   = String(state.idx + 1);
+        recordTotalEl.textContent = String(df.length);
+
+        // jump bounds
+        jumpInput.min = 1;
+        jumpInput.max = df.length;
+        jumpInput.value = state.idx + 1;
+
+        setLog(msg, type);
+      }
+
+      function overwriteCurrent(ps, bb, spec, showMsg=true) {
+        if (!df.length) return;
+        const i = state.idx;
+        df[i][COLS.ps]   = (ps ?? '').toString().trim()   || '';
+        df[i][COLS.bb]   = (bb ?? '').toString().trim()   || '';
+        df[i][COLS.spec] = (spec ?? '').toString().trim() || '';
+        saveLocal();
+        render(showMsg ? '📝 Overwrote weights for current record.' : '', 'ok');
+      }
+
+      function autoSave(col, val) {
+        if (!df.length) return;
+        const i = state.idx;
+        df[i][col] = (val ?? '').toString().trim() || '';
+        saveLocal();
+        render(`✅ Auto-saved ${col} = "${val}" for phecode ${df[i].phecode}`, 'ok');
+      }
+
+      function clearCurrent() {
+        if (!df.length) return;
+        const i = state.idx;
+        df[i][COLS.ps] = '';
+        df[i][COLS.bb] = '';
+        df[i][COLS.spec] = '';
+        saveLocal();
+        render(`🗑️ Cleared all weights for phecode ${df[i].phecode}`, 'warn');
+      }
+
+      function showSummary() {
+        if (!df.length) {
+          summaryBox.innerHTML = '<div class="muted">No data loaded.</div>';
+          return;
+        }
+        const headers = ['phecode', 'phecode_description', COLS.ps, COLS.bb, COLS.spec];
+        let html = '<div class="card"><div class="card-phecode-label" style="margin-bottom:8px">SUMMARY TABLE</div>';
+        html += '<div style="overflow:auto"><table><thead><tr>' +
+          headers.map(h => `<th>${h}</th>`).join('') + '</tr></thead><tbody>';
+        for (const r of df) {
+          html += '<tr>' + headers.map(h => {
+            const v = r[h] ?? '';
+            const filled = isFilledValue(v);
+            return `<td class="${filled && (h === COLS.ps || h === COLS.bb || h === COLS.spec) ? 'highlight' : ''}">${filled ? String(v) : ''}</td>`;
+          }).join('') + '</tr>';
+        }
+        html += '</tbody></table></div></div>';
+        summaryBox.innerHTML = html;
+      }
+
+      function downloadCSV() {
+        if (!df.length) {
+          setLog('No data to download. Upload a CSV first.', 'warn');
+          return;
+        }
+        const csv = Papa.unparse(df, { quotes: true });
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'phecode_weights.csv';
+        document.body.appendChild(a);
+        a.click();
+        URL.revokeObjectURL(url);
+        a.remove();
+        setLog('⬇️ Downloaded updated CSV.', 'ok');
+      }
+
+      function loadFromLocalOrExample() {
+        const saved = localStorage.getItem('phecode_weights_df');
+        if (saved) {
+          try {
+            const arr = JSON.parse(saved);
+            if (Array.isArray(arr) && arr.length) {
+              df = arr.map(r => ensureColumns({ ...r }));
+              return;
+            }
+          } catch {}
+        }
+        // Example dataset (3 rows) if nothing uploaded or saved
+        df = [
+          {
+            phecode: 'C71.1',
+            phecode_description: 'Malignant neoplasm of frontal lobe',
+            [COLS.ps]:   '',
+            [COLS.bb]:   '',
+            [COLS.spec]: ''
+          },
+          {
+            phecode: 'C34.9',
+            phecode_description: 'Malignant neoplasm of bronchus and lung, unspecified',
+            [COLS.ps]:   '',
+            [COLS.bb]:   '',
+            [COLS.spec]: ''
+          },
+          {
+            phecode: 'I21.9',
+            phecode_description: 'Acute myocardial infarction, unspecified',
+            [COLS.ps]:   '',
+            [COLS.bb]:   '',
+            [COLS.spec]: ''
+          }
+        ];
+      }
+
+      // Event wiring
+      btnOverwrite.addEventListener('click', () => {
+        overwriteCurrent(psInput.value, bbInput.value, specInput.value, true);
+      });
+      btnClear.addEventListener('click', clearCurrent);
+
+      btnPrev.addEventListener('click', () => {
+        if (!df.length) return;
+        if (state.idx > 0) state.idx -= 1;
+        else setLog('⚠️ Already at first record.', 'warn');
+        render();
+      });
+
+      btnNext.addEventListener('click', () => {
+        if (!df.length) return;
+        if (state.idx < df.length - 1) state.idx += 1;
+        else setLog('⚠️ Already at last record.', 'warn');
+        render();
+      });
+
+      btnJump.addEventListener('click', () => {
+        if (!df.length) return;
+        const n = parseInt(jumpInput.value, 10);
+        if (!isFinite(n)) return;
+        state.idx = Math.max(0, Math.min(df.length - 1, n - 1));
+        render();
+      });
+
+      // Auto-save on Enter and on blur for each field
+      function hookAutoSave(inputEl, colName) {
+        inputEl.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') autoSave(colName, inputEl.value);
+        });
+        inputEl.addEventListener('blur', () => {
+          autoSave(colName, inputEl.value);
+        });
+      }
+      hookAutoSave(psInput,   COLS.ps);
+      hookAutoSave(bbInput,   COLS.bb);
+      hookAutoSave(specInput, COLS.spec);
+
+      // CSV upload
+      fileInput.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        Papa.parse(file, {
+          header: true,
+          skipEmptyLines: 'greedy',
+          complete: (res) => {
+            if (!res || !Array.isArray(res.data)) {
+              setLog('Failed to parse CSV.', 'warn');
+              return;
+            }
+            const arr = res.data.map(row => ensureColumns(row));
+            if (!arr.length) {
+              setLog('CSV contained no rows.', 'warn');
+              return;
+            }
+            df = arr;
+            state.idx = 0;
+            saveLocal();
+            render('✅ Loaded CSV and saved to browser storage.', 'ok');
+            summaryBox.classList.add('hidden');
+            btnSummary.textContent = '📋 Show Summary';
+          },
+          error: (err) => {
+            console.error(err);
+            setLog('Error parsing CSV.', 'warn');
+          }
+        });
+      });
+
+      btnDownload.addEventListener('click', downloadCSV);
+
+      btnClearStorage.addEventListener('click', () => {
+        localStorage.removeItem('phecode_weights_df');
+        setLog('🧹 Cleared browser storage. Reload to start fresh or upload a CSV.', 'warn');
+      });
+
+      // Show/Hide Summary toggle (also regenerates when showing)
+      btnSummary.addEventListener('click', () => {
+        if (summaryBox.classList.contains('hidden')) {
+          showSummary();
+          summaryBox.classList.remove('hidden');
+          btnSummary.textContent = '📋 Hide Summary';
+        } else {
+          summaryBox.classList.add('hidden');
+          btnSummary.textContent = '📋 Show Summary';
+        }
+      });
+
+      // NEW: Update Summary button (regenerates without toggling visibility)
+      btnUpdateSummary.addEventListener('click', () => {
+        showSummary();
+        setLog(summaryBox.classList.contains('hidden') ? '🔄 Summary updated (hidden).' : '🔄 Summary updated.', 'ok');
+      });
+
+      // Init
+      loadFromLocalOrExample();
+      render();
+    })();
+  </script>
+</body>
+</html>
